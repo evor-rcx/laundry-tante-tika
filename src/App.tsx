@@ -24,7 +24,10 @@ import {
   Wallet,
   Coins,
   CreditCard,
-  Banknote
+  Banknote,
+  KeyRound,
+  Eye,
+  EyeOff
 } from 'lucide-react';
 
 // Types
@@ -48,6 +51,7 @@ interface CustomerInfo {
 interface WaBotConfig {
   enabled: boolean;
   ip: string;
+  apiKey?: string;
 }
 
 export interface PesananItemPayload {
@@ -236,7 +240,8 @@ export default function App() {
           }
           setWaBotConfig(prev => ({
             enabled: idbBotConfig.enabled !== undefined ? idbBotConfig.enabled : prev.enabled,
-            ip: resolvedIp
+            ip: resolvedIp,
+            apiKey: typeof idbBotConfig.apiKey === 'string' ? idbBotConfig.apiKey : (prev.apiKey || '')
           }));
         }
       } catch (err) {
@@ -257,16 +262,18 @@ export default function App() {
         }
         return {
           enabled: parsed.enabled !== undefined ? parsed.enabled : true,
-          ip: resolvedIp
+          ip: resolvedIp,
+          apiKey: typeof parsed.apiKey === 'string' ? parsed.apiKey : ''
         };
       } catch (e) {
         // ignore
       }
     }
-    return { enabled: true, ip: DEFAULT_BOT_URL };
+    return { enabled: true, ip: DEFAULT_BOT_URL, apiKey: '' };
   });
 
   const [showBotModal, setShowBotModal] = useState(false);
+  const [showApiKey, setShowApiKey] = useState(false);
   const [botStatus, setBotStatus] = useState<{
     checked: boolean;
     connected: boolean;
@@ -1113,6 +1120,16 @@ export default function App() {
     }
   };
 
+  const WA_AUTH_ERROR_MSG = 'API Key Server WA belum diisi atau tidak cocok dengan LAUNDRY_API_KEY / laundryApiKey di server Bot WA. Silakan periksa kolom "API Key Server WA" di menu Pengaturan Bot WA.';
+
+  const getBotAuthHeaders = (extraHeaders: Record<string, string> = {}): Record<string, string> => {
+    const apiKey = (waBotConfig.apiKey || '').trim();
+    return {
+      ...extraHeaders,
+      'X-Api-Key': apiKey
+    };
+  };
+
   // Fungsi yang dijalankan saat tombol "Kirim ke WhatsApp" ditekan
   const kirimNotaKeServerBot = async (dataPesanan: any) => {
     const SERVER_BOT_URL = getBotBaseUrl(waBotConfig.ip) || DEFAULT_BOT_URL;
@@ -1151,16 +1168,20 @@ export default function App() {
     try {
       const response = await fetch(`${SERVER_BOT_URL}/api/laundry/kirim-nota`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: getBotAuthHeaders({ "Content-Type": "application/json" }),
         body: JSON.stringify(payload)
       });
 
       const hasil = await response.json().catch(() => ({ success: response.ok }));
+      if (response.status === 401) {
+        showModal("API Key Tidak Valid (401) 🔐", `${WA_AUTH_ERROR_MSG}${hasil?.error || hasil?.message ? `\n\nDetail server: ${hasil.error || hasil.message}` : ''}`);
+        return false;
+      }
       if (hasil.success) {
         showModal("Nota Terkirim ✅", "✅ Nota berhasil dibuat di server & langsung terkirim ke WhatsApp pelanggan!");
         return true;
       } else {
-        showModal("Peringatan ⚠️", "⚠️ Gagal: " + (hasil.message || "Gagal memproses nota"));
+        showModal("Peringatan ⚠️", "⚠️ Gagal: " + (hasil.message || hasil.error || "Gagal memproses nota"));
         return false;
       }
     } catch (err) {
@@ -1172,14 +1193,14 @@ export default function App() {
 
   useEffect(() => {
     (window as any).kirimNotaKeServerBot = kirimNotaKeServerBot;
-  }, [waBotConfig.ip, customer, cart, total, notaId, upcomingEventText]);
+  }, [waBotConfig.ip, waBotConfig.apiKey, customer, cart, total, notaId, upcomingEventText]);
 
   const sendViaBotOrFallback = async (
     cleanPhone: string, 
     textMessage: string,
     caption?: string,
     orderData?: Partial<PesananPayload>
-  ): Promise<{ sentViaBot: boolean; usedFallback: boolean; serverMessage?: string }> => {
+  ): Promise<{ sentViaBot: boolean; usedFallback: boolean; authError?: boolean; serverMessage?: string }> => {
     const baseUrl = getBotBaseUrl(waBotConfig.ip) || DEFAULT_BOT_URL;
     const delivery = orderData?.pengiriman || customer.delivery || 'ANTAR JEMPUT';
     const finalCaption = caption || getWACaption(delivery);
@@ -1212,15 +1233,28 @@ export default function App() {
 
         const res = await fetch(`${baseUrl}/api/laundry/kirim-nota`, {
           method: 'POST',
-          headers: { 
+          headers: getBotAuthHeaders({ 
             'Content-Type': 'application/json',
             'Accept': 'application/json'
-          },
+          }),
           body: JSON.stringify(structuredPayload),
           signal: controller.signal
         }).catch(() => null);
 
         clearTimeout(timer);
+
+        if (res && res.status === 401) {
+          const errData = await res.json().catch(() => ({}));
+          setIsSendingWA(false);
+          const fallbackText = `${finalCaption}\n\n${textMessage}`;
+          window.open(`https://wa.me/${cleanPhone}?text=${encodeURIComponent(fallbackText)}`, '_blank');
+          return {
+            sentViaBot: false,
+            usedFallback: true,
+            authError: true,
+            serverMessage: `${WA_AUTH_ERROR_MSG}${errData?.error || errData?.message ? `\n\nDetail server: ${errData.error || errData.message}` : ''}`
+          };
+        }
 
         if (res && res.ok) {
           const data = await res.json().catch(() => ({ success: true }));
@@ -1292,16 +1326,20 @@ export default function App() {
 
       const res = await fetch(`${baseUrl}/api/laundry/kirim-nota`, {
         method: 'POST',
-        headers: { 
+        headers: getBotAuthHeaders({ 
           'Content-Type': 'application/json',
           'Accept': 'application/json'
-        },
+        }),
         body: JSON.stringify(testPayload),
         signal: controller.signal
       }).catch(() => null);
 
       clearTimeout(timer);
       const data = res ? await res.json().catch(() => ({})) : {};
+      if (res && res.status === 401) {
+        showModal('API Key Tidak Valid (401) 🔐', `${WA_AUTH_ERROR_MSG}${data?.error || data?.message ? `\n\nDetail server: ${data.error || data.message}` : ''}`);
+        return;
+      }
       if (res && res.ok && data.success !== false) {
         setBotStatus(prev => ({
           ...prev,
@@ -1404,6 +1442,11 @@ _"PAKAIAN BERSIH, HATI SENANG"_
 
     if (result.sentViaBot) {
       showModal("Nota Terkirim Otomatis ✅", result.serverMessage || "Nota berhasil dibuat di server & langsung terkirim ke WhatsApp pelanggan!");
+    } else if (result.authError) {
+      showModal(
+        "Autentikasi Bot WA Gagal (401) 🔐",
+        `${result.serverMessage}\n\nTransaksi tetap tersimpan dan pesan telah dibuka di WhatsApp biasa.`
+      );
     } else if (result.usedFallback) {
       showModal("Dialihkan ke WA Biasa", "Server Bot sedang offline/tidak terjangkau, nota transaksi otomatis dialihkan membuka aplikasi WhatsApp biasa.");
     } else {
@@ -1534,12 +1577,14 @@ Kami dari Laundry Tante Tika mau mengonfirmasi bahwa pembayaran cucian Kak sebes
 
         let botSuccess = false;
         let serverMessage = '';
+        let isUnauthorized = false;
+        let authErrorDetail = '';
 
         // Coba kirim via endpoint /send terlebih dahulu
         try {
           const sendRes = await fetch(`${baseUrl}/send`, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: getBotAuthHeaders({ 'Content-Type': 'application/json' }),
             body: JSON.stringify({
               phone: cleanPhone,
               message: message,
@@ -1547,7 +1592,11 @@ Kami dari Laundry Tante Tika mau mengonfirmasi bahwa pembayaran cucian Kak sebes
             }),
             signal: controller.signal
           });
-          if (sendRes.ok) {
+          if (sendRes.status === 401) {
+            isUnauthorized = true;
+            const errData = await sendRes.json().catch(() => ({}));
+            authErrorDetail = errData?.error || errData?.message || '';
+          } else if (sendRes.ok) {
             const sendData = await sendRes.json().catch(() => ({ success: true }));
             if (sendData.success !== false) {
               botSuccess = true;
@@ -1558,8 +1607,8 @@ Kami dari Laundry Tante Tika mau mengonfirmasi bahwa pembayaran cucian Kak sebes
           // Lanjut ke percobaan berikutnya
         }
 
-        // Jika /send belum berhasil, coba via /api/laundry/kirim-nota
-        if (!botSuccess) {
+        // Jika /send belum berhasil dan bukan 401, coba via /api/laundry/kirim-nota
+        if (!botSuccess && !isUnauthorized) {
           const confirmOrderPayload: Partial<PesananPayload> = {
             no_nota: `LT-${record.id}`,
             nama_pelanggan: customerName,
@@ -1582,12 +1631,16 @@ Kami dari Laundry Tante Tika mau mengonfirmasi bahwa pembayaran cucian Kak sebes
 
           const notaRes = await fetch(`${baseUrl}/api/laundry/kirim-nota`, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: getBotAuthHeaders({ 'Content-Type': 'application/json' }),
             body: JSON.stringify(confirmOrderPayload),
             signal: controller.signal
           }).catch(() => null);
 
-          if (notaRes && notaRes.ok) {
+          if (notaRes && notaRes.status === 401) {
+            isUnauthorized = true;
+            const errData = await notaRes.json().catch(() => ({}));
+            authErrorDetail = errData?.error || errData?.message || '';
+          } else if (notaRes && notaRes.ok) {
             const notaData = await notaRes.json().catch(() => ({ success: true }));
             if (notaData.success !== false) {
               botSuccess = true;
@@ -1603,6 +1656,15 @@ Kami dari Laundry Tante Tika mau mengonfirmasi bahwa pembayaran cucian Kak sebes
           showModal(
             "Pembayaran LUNAS Terkirim ✅",
             `Konfirmasi pembayaran LUNAS untuk Kak ${customerName} berhasil dikirim via Bot WhatsApp!\n\nMetode: ${paymentModal.paymentMethod === 'TRANSFER' ? 'Transfer' : 'Cash'}\n${kembalianTunai > 0 ? `Pengangsulan Tunai: Rp ${kembalianTunai.toLocaleString('id-ID')}\n` : ''}${saldoBaruSimpanan > 0 ? `Sisa Saldo Simpanan: Rp ${saldoBaruSimpanan.toLocaleString('id-ID')}` : ''}`
+          );
+          return;
+        }
+
+        if (isUnauthorized) {
+          window.open(`https://wa.me/${cleanPhone}?text=${encodeURIComponent(message)}`, '_blank');
+          showModal(
+            "Pembayaran LUNAS · API Key Bot 401 🔐",
+            `Status transaksi #LT-${record.id} telah diubah menjadi LUNAS (Tgl Bayar: ${tanggalBayarFull}).\n\nNamun pengiriman via Bot WA ditolak (HTTP 401): ${WA_AUTH_ERROR_MSG}${authErrorDetail ? `\n\nDetail server: ${authErrorDetail}` : ''}\n\nPesan konfirmasi telah disiapkan di WhatsApp biasa.`
           );
           return;
         }
@@ -2561,76 +2623,74 @@ Kami dari Laundry Tante Tika mau mengonfirmasi bahwa pembayaran cucian Kak sebes
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="fixed inset-0 bg-black/80 flex items-end sm:items-center justify-center z-[260] backdrop-blur-sm p-0 sm:p-6"
+            className="fixed inset-0 bg-slate-950/70 flex items-end sm:items-center justify-center z-[260] backdrop-blur-xs p-0 sm:p-4"
           >
             <motion.div
-              initial={{ y: 60, opacity: 0 }}
+              initial={{ y: 30, opacity: 0 }}
               animate={{ y: 0, opacity: 1 }}
-              exit={{ y: 60, opacity: 0 }}
-              className="bg-white w-full max-w-md rounded-t-[2.5rem] sm:rounded-[2.5rem] p-6 max-h-[88vh] overflow-y-auto space-y-5 shadow-2xl"
+              exit={{ y: 30, opacity: 0 }}
+              className="card-modal w-full max-w-md p-5 max-h-[88vh] overflow-y-auto space-y-4"
             >
-              <div className="flex justify-between items-center">
-                <div className="flex items-center gap-3">
-                  <div className={`w-10 h-10 rounded-2xl flex items-center justify-center ${waBotConfig.enabled ? 'bg-emerald-500 text-white' : 'bg-slate-100 text-slate-500'}`}>
-                    <Wifi size={20} />
+              <div className="flex justify-between items-center pb-2 border-b border-slate-100">
+                <div className="flex items-center gap-2.5">
+                  <div className={`w-9 h-9 rounded-lg flex items-center justify-center ${waBotConfig.enabled ? 'bg-teal-600 text-white' : 'bg-slate-100 text-slate-500'}`}>
+                    <Wifi size={18} />
                   </div>
                   <div>
-                    <h3 className="font-black text-sm uppercase tracking-wider text-slate-900">Server Bot WhatsApp</h3>
-                    <p className="text-[10px] text-slate-400 font-medium">Kirim nota otomatis via Bot Server Cloud / STB</p>
+                    <h3 className="font-extrabold text-xs uppercase tracking-wider text-slate-900">Server Bot WhatsApp</h3>
+                    <p className="text-[10px] text-slate-500">Kirim nota otomatis via Server Cloud / STB</p>
                   </div>
                 </div>
                 <button
                   onClick={() => setShowBotModal(false)}
-                  className="w-8 h-8 bg-slate-100 rounded-full flex items-center justify-center text-slate-500 hover:bg-slate-200 transition-colors"
+                  className="w-8 h-8 bg-slate-100 hover:bg-slate-200 rounded-lg flex items-center justify-center text-slate-500 transition-colors btn-press"
                 >
-                  <X size={14} />
+                  <X size={15} />
                 </button>
               </div>
 
               {/* Saklar ON/OFF Mode Bot */}
-              <div className="p-4 bg-slate-50 rounded-2xl flex items-center justify-between border border-slate-100">
+              <div className="p-3 bg-slate-50 border border-slate-200/80 rounded-xl flex items-center justify-between">
                 <div className="pr-2">
                   <div className="flex items-center gap-2">
-                    <p className="text-xs font-black uppercase text-slate-800">Saklar Mode Bot WiFi</p>
-                    {waBotConfig.enabled && (
-                      <span className="px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider bg-emerald-100 text-emerald-700">
-                        Aktif
-                      </span>
-                    )}
+                    <span className="text-xs font-bold uppercase text-slate-800">Mode Bot WhatsApp</span>
+                    <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded uppercase ${
+                      waBotConfig.enabled ? 'bg-teal-100 text-teal-800' : 'bg-slate-200 text-slate-600'
+                    }`}>
+                      {waBotConfig.enabled ? 'Aktif' : 'Nonaktif'}
+                    </span>
                   </div>
-                  <p className="text-[10px] text-slate-400 mt-0.5">
+                  <p className="text-[10px] text-slate-500 mt-0.5">
                     {waBotConfig.enabled
-                      ? 'AKTIF: Nota dikirim otomatis via Bot (Fallback ke WA biasa jika offline)'
-                      : 'NONAKTIF: Selalu buka aplikasi WhatsApp manual (wa.me)'}
+                      ? 'Nota dikirim otomatis via Bot (Fallback wa.me jika offline)'
+                      : 'Selalu buka WhatsApp manual (wa.me)'}
                   </p>
                 </div>
                 <button
                   onClick={() => {
                     const nextVal = !waBotConfig.enabled;
                     const targetIp = (waBotConfig.ip && waBotConfig.ip.trim()) ? waBotConfig.ip : DEFAULT_BOT_URL;
-                    setWaBotConfig({ enabled: nextVal, ip: targetIp });
+                    setWaBotConfig(prev => ({ ...prev, enabled: nextVal, ip: targetIp }));
                     if (nextVal) {
                       checkBotConnection(targetIp, false);
                     }
                   }}
-                  className={`w-14 h-8 rounded-full p-1 transition-all flex items-center shrink-0 ${
-                    waBotConfig.enabled ? 'bg-emerald-500 justify-end' : 'bg-slate-300 justify-start'
+                  className={`w-12 h-7 rounded-full p-0.5 transition-colors flex items-center shrink-0 cursor-pointer ${
+                    waBotConfig.enabled ? 'bg-teal-600 justify-end' : 'bg-slate-300 justify-start'
                   }`}
                 >
-                  <div className="w-6 h-6 bg-white rounded-full shadow-sm" />
+                  <div className="w-6 h-6 bg-white rounded-full shadow-xs" />
                 </button>
               </div>
 
               {botStatus.connected ? (
-                <div className="p-4 bg-emerald-50 border border-emerald-200 rounded-2xl space-y-2">
+                <div className="p-3 bg-emerald-50/90 border border-emerald-200 rounded-xl space-y-1.5">
                   <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2.5">
-                      <div className="w-8 h-8 rounded-xl bg-emerald-500 text-white flex items-center justify-center shrink-0 shadow-sm shadow-emerald-500/20">
-                        <CheckCircle2 size={18} strokeWidth={2.5} />
-                      </div>
+                    <div className="flex items-center gap-2">
+                      <CheckCircle2 size={16} className="text-emerald-700" />
                       <div>
-                        <p className="text-xs font-black uppercase text-emerald-950">Bot WhatsApp Terhubung</p>
-                        <p className="text-[11px] text-emerald-800 font-bold">
+                        <p className="text-xs font-bold uppercase text-emerald-950">Bot WhatsApp Terhubung</p>
+                        <p className="text-[10px] font-mono text-emerald-800 font-semibold">
                           {botStatus.botNumber ? `+${botStatus.botNumber}` : 'Server Aktif'} {botStatus.botName ? `(${botStatus.botName})` : ''}
                         </p>
                       </div>
@@ -2638,27 +2698,25 @@ Kami dari Laundry Tante Tika mau mengonfirmasi bahwa pembayaran cucian Kak sebes
                     <button
                       onClick={handleResetBotSession}
                       disabled={isCheckingBot}
-                      className="px-2.5 py-1 bg-white text-rose-600 border border-rose-200 rounded-lg text-[9px] font-black uppercase tracking-wider"
+                      className="px-2 py-1 bg-white text-rose-600 border border-rose-200 rounded text-[9px] font-bold uppercase btn-press"
                     >
                       Reset Sesi
                     </button>
                   </div>
-                  <p className="text-[10px] text-emerald-700 font-medium">
-                    ✅ Aplikasi kasir langsung mengenali bot. Nota transaksi akan dikirim otomatis ke pelanggan.
-                  </p>
                 </div>
               ) : (
                 botStatus.checked && (
-                  <div className="p-3 bg-amber-50 border border-amber-200 rounded-2xl text-[10px] text-amber-800 font-semibold flex items-center gap-2">
-                    <div className="w-2.5 h-2.5 rounded-full bg-amber-500 shrink-0" />
+                  <div className="p-2.5 bg-amber-50 border border-amber-200 rounded-xl text-[10px] text-amber-800 font-semibold flex items-center gap-2">
+                    <div className="w-2 h-2 rounded-full bg-amber-500 shrink-0" />
                     <span>{botStatus.message}</span>
                   </div>
                 )
               )}
 
-              <div className="space-y-2">
+              {/* Alamat Server Bot */}
+              <div className="space-y-1.5">
                 <div className="flex items-center justify-between">
-                  <label className="block text-[10px] font-black uppercase tracking-widest text-slate-400">
+                  <label className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
                     Alamat Server Bot WhatsApp
                   </label>
                   {waBotConfig.ip !== DEFAULT_BOT_URL && (
@@ -2667,7 +2725,7 @@ Kami dari Laundry Tante Tika mau mengonfirmasi bahwa pembayaran cucian Kak sebes
                         setWaBotConfig(prev => ({ ...prev, ip: DEFAULT_BOT_URL }));
                         checkBotConnection(DEFAULT_BOT_URL, false);
                       }}
-                      className="text-[9px] font-bold text-blue-600 hover:text-blue-700 underline"
+                      className="text-[9px] font-bold text-teal-700 underline"
                     >
                       Gunakan Server Default
                     </button>
@@ -2679,38 +2737,74 @@ Kami dari Laundry Tante Tika mau mengonfirmasi bahwa pembayaran cucian Kak sebes
                     placeholder={DEFAULT_BOT_URL}
                     value={waBotConfig.ip}
                     onChange={e => setWaBotConfig(prev => ({ ...prev, ip: e.target.value }))}
-                    className="flex-1 p-3.5 bg-slate-50 border border-slate-200 rounded-2xl outline-none font-bold text-xs text-slate-800 placeholder:text-slate-300"
+                    className="flex-1 px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg outline-none font-mono text-xs text-slate-800 focus:bg-white focus:border-teal-600"
                   />
                   <button
                     onClick={() => checkBotConnection(waBotConfig.ip)}
                     disabled={isCheckingBot}
-                    className="px-4 bg-slate-900 text-white rounded-2xl text-[10px] font-black uppercase tracking-wider btn-press disabled:opacity-50 shrink-0"
+                    className="px-3 bg-slate-900 hover:bg-slate-800 text-white rounded-lg text-[10px] font-bold uppercase tracking-wider btn-press disabled:opacity-50 shrink-0"
                   >
                     {isCheckingBot ? 'Cek...' : 'Cek Status'}
                   </button>
                 </div>
                 <p className="text-[9px] text-slate-400">
-                  Default Server Bot (https://e4-store.my.id) sudah terpasang otomatis. Endpoint: /api/laundry/kirim-nota.
+                  Default Server Bot ({DEFAULT_BOT_URL}) · Endpoint: /api/laundry/kirim-nota.
+                </p>
+              </div>
+
+              {/* API Key Server WA (X-Api-Key) */}
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <label className="text-[10px] font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
+                    <KeyRound size={12} className="text-teal-600" />
+                    <span>API Key Server WA</span>
+                  </label>
+                  <span className={`text-[9px] font-mono font-bold ${
+                    (waBotConfig.apiKey || '').trim() ? 'text-teal-700' : 'text-amber-600'
+                  }`}>
+                    {(waBotConfig.apiKey || '').trim() ? 'Terisi' : 'Belum Diisi'}
+                  </span>
+                </div>
+                <div className="relative">
+                  <input
+                    type={showApiKey ? 'text' : 'password'}
+                    placeholder="Masukkan LAUNDRY_API_KEY / laundryApiKey server..."
+                    value={waBotConfig.apiKey || ''}
+                    onChange={e => setWaBotConfig(prev => ({ ...prev, apiKey: e.target.value }))}
+                    autoComplete="off"
+                    className="w-full pl-3 pr-10 py-2 bg-slate-50 border border-slate-200 rounded-lg outline-none font-mono text-xs text-slate-800 placeholder:text-slate-400 placeholder:font-sans focus:bg-white focus:border-teal-600"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowApiKey(prev => !prev)}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 p-1"
+                    title={showApiKey ? 'Sembunyikan API Key' : 'Tampilkan API Key'}
+                  >
+                    {showApiKey ? <EyeOff size={14} /> : <Eye size={14} />}
+                  </button>
+                </div>
+                <p className="text-[9px] text-slate-500 leading-relaxed">
+                  Dikirim via header <code className="font-mono text-slate-700">X-Api-Key</code> pada setiap request kirim nota &amp; pesan WhatsApp. Disimpan aman secara lokal di perangkat ini.
                 </p>
               </div>
 
               {!botStatus.connected && (
-                <div className="p-4 bg-slate-50 rounded-2xl border border-slate-200 space-y-3">
+                <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 space-y-2">
                   <div className="flex items-center justify-between">
-                    <p className="text-[10px] font-black uppercase tracking-widest text-slate-700">
-                      Tautkan WA dengan Kode Pairing (8 Digit)
-                    </p>
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-slate-700">
+                      Tautkan WA (Kode Pairing 8 Digit)
+                    </span>
                     <button
                       onClick={handleResetBotSession}
                       disabled={isCheckingBot}
-                      className="text-[10px] font-black text-rose-600 uppercase underline"
+                      className="text-[9px] font-bold text-rose-600 uppercase underline"
                     >
                       Reset Sesi
                     </button>
                   </div>
 
-                  <p className="text-[10px] text-slate-500 font-medium leading-relaxed">
-                    Jika server membutuhkan penautan nomor baru, masukkan nomor WhatsApp bot lalu klik <b>Minta Kode Pairing</b>:
+                  <p className="text-[10px] text-slate-500 leading-relaxed">
+                    Jika server membutuhkan penautan nomor baru, masukkan nomor WhatsApp bot lalu klik <b>Minta Kode</b>:
                   </p>
 
                   <div className="flex gap-2">
@@ -2719,23 +2813,23 @@ Kami dari Laundry Tante Tika mau mengonfirmasi bahwa pembayaran cucian Kak sebes
                       placeholder="085169949219"
                       value={pairingPhoneInput}
                       onChange={e => setPairingPhoneInput(e.target.value)}
-                      className="flex-1 p-3 bg-white border border-slate-200 rounded-xl outline-none font-bold text-xs text-slate-800"
+                      className="flex-1 px-3 py-2 bg-white border border-slate-200 rounded-lg outline-none font-mono text-xs text-slate-800 focus:border-teal-600"
                     />
                     <button
                       onClick={handleRequestPairingCode}
                       disabled={isRequestingCode}
-                      className="px-4 bg-blue-600 text-white rounded-xl text-[10px] font-black uppercase tracking-wider btn-press disabled:opacity-50 shrink-0 shadow-sm shadow-blue-600/20"
+                      className="px-3 bg-teal-600 hover:bg-teal-700 text-white rounded-lg text-[10px] font-bold uppercase tracking-wider btn-press disabled:opacity-50 shrink-0"
                     >
-                      {isRequestingCode ? 'Meminta...' : 'Minta Kode Pairing'}
+                      {isRequestingCode ? 'Meminta...' : 'Minta Kode'}
                     </button>
                   </div>
 
                   {botStatus.pairingCode && (
-                    <div className="p-4 bg-white rounded-2xl border-2 border-blue-500 text-center space-y-2.5 shadow-sm">
-                      <p className="text-[9px] font-black uppercase tracking-widest text-slate-400">
-                        Kode Pairing 8 Digit Anda:
+                    <div className="p-3 bg-white rounded-lg border border-teal-500 text-center space-y-2">
+                      <p className="text-[9px] font-bold uppercase tracking-wider text-slate-400">
+                        Kode Pairing 8 Digit:
                       </p>
-                      <p className="text-2xl font-black tracking-widest text-slate-900 font-mono select-all">
+                      <p className="text-xl font-bold tracking-widest text-slate-900 font-mono select-all">
                         {botStatus.pairingCode}
                       </p>
                       <button
@@ -2743,7 +2837,7 @@ Kami dari Laundry Tante Tika mau mengonfirmasi bahwa pembayaran cucian Kak sebes
                           navigator.clipboard?.writeText(botStatus.pairingCode || '');
                           showModal('Kode Disalin', `Kode ${botStatus.pairingCode} berhasil disalin.\n\nBuka WhatsApp -> Perangkat Tertaut -> Tautkan Perangkat -> Tautkan dengan nomor telepon saja -> Tempel kode ini.`);
                         }}
-                        className="w-full py-2.5 bg-slate-900 text-white rounded-xl text-[10px] font-black uppercase tracking-wider btn-press"
+                        className="w-full py-2 bg-slate-900 text-white rounded-md text-[10px] font-bold uppercase tracking-wider btn-press"
                       >
                         Salin Kode 8 Digit
                       </button>
@@ -2757,27 +2851,27 @@ Kami dari Laundry Tante Tika mau mengonfirmasi bahwa pembayaran cucian Kak sebes
                   <button
                     onClick={handleResetBotSession}
                     disabled={isCheckingBot}
-                    className="px-3 py-2 bg-rose-50 text-rose-600 rounded-xl text-[10px] font-black uppercase tracking-wider border border-rose-200 btn-press"
+                    className="px-3 py-1.5 bg-rose-50 text-rose-600 rounded-lg text-[10px] font-bold uppercase tracking-wider border border-rose-200 btn-press"
                   >
                     Putuskan / Ganti Nomor WA Bot
                   </button>
                 </div>
               )}
 
-              <div className="p-4 bg-slate-50 rounded-2xl space-y-2.5 border border-slate-100">
-                <p className="text-[10px] font-black uppercase tracking-widest text-slate-400">Tes Kirim Pesan via Bot</p>
+              <div className="p-3 bg-slate-50 border border-slate-200/80 rounded-xl space-y-2">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">Tes Kirim Pesan via Bot</span>
                 <div className="flex gap-2">
                   <input
                     type="tel"
                     placeholder="Nomor WA Tes (0812...)"
                     value={testPhoneInput}
                     onChange={e => setTestPhoneInput(e.target.value)}
-                    className="flex-1 p-3 bg-white border border-slate-200 rounded-xl outline-none font-bold text-xs text-slate-800 placeholder:text-slate-300"
+                    className="flex-1 px-3 py-2 bg-white border border-slate-200 rounded-lg outline-none font-mono text-xs text-slate-800 placeholder:text-slate-400 focus:border-teal-600"
                   />
                   <button
                     onClick={handleTestBotMessage}
                     disabled={isCheckingBot}
-                    className="px-4 bg-emerald-600 text-white rounded-xl text-[10px] font-black uppercase tracking-wider btn-press disabled:opacity-50 shrink-0"
+                    className="px-3 bg-teal-600 hover:bg-teal-700 text-white rounded-lg text-[10px] font-bold uppercase tracking-wider btn-press disabled:opacity-50 shrink-0"
                   >
                     Tes Kirim
                   </button>
@@ -2786,9 +2880,9 @@ Kami dari Laundry Tante Tika mau mengonfirmasi bahwa pembayaran cucian Kak sebes
 
               <button
                 onClick={() => setShowBotModal(false)}
-                className="w-full py-4 bg-blue-600 text-white rounded-2xl font-black text-[10px] uppercase tracking-widest btn-press shadow-lg shadow-blue-600/20"
+                className="w-full py-2.5 bg-slate-900 hover:bg-slate-800 text-white rounded-lg font-bold text-xs uppercase tracking-wider btn-press"
               >
-                Simpan & Tutup
+                Simpan &amp; Tutup
               </button>
             </motion.div>
           </motion.div>
