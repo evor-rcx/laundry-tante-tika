@@ -6,8 +6,8 @@ android {
         applicationId "com.ttlaundry.app"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 5
-        versionName "1.4"
+        versionCode 6
+        versionName "1.5"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -19,7 +19,7 @@ android {
         def keystoreFile = file("keystore.p12")
         def b64File = file("keystore.b64")
         if (!keystoreFile.exists() && b64File.exists()) {
-            keystoreFile.bytes = b64File.text.decodeBase64()
+            keystoreFile.bytes = b64File.text.trim().replaceAll("\\s+", "").decodeBase64()
         }
 
         release {
@@ -27,12 +27,14 @@ android {
             storePassword "ttlaundry123"
             keyAlias "ttlaundry"
             keyPassword "ttlaundry123"
+            storeType "PKCS12"
         }
         debug {
             storeFile keystoreFile
             storePassword "ttlaundry123"
             keyAlias "ttlaundry"
             keyPassword "ttlaundry123"
+            storeType "PKCS12"
         }
     }
 
@@ -54,13 +56,13 @@ repositories {
 }
 dependencies {
     implementation fileTree(include: ['*.jar'], dir: 'libs')
-    implementation "androidx.appcompat:appcompat:\$androidxAppCompatVersion"
-    implementation "androidx.coordinatorlayout:coordinatorlayout:\$androidxCoordinatorLayoutVersion"
-    implementation "androidx.core:core-splashscreen:\$coreSplashScreenVersion"
+    implementation "androidx.appcompat:appcompat:$androidxAppCompatVersion"
+    implementation "androidx.coordinatorlayout:coordinatorlayout:$androidxCoordinatorLayoutVersion"
+    implementation "androidx.core:core-splashscreen:$coreSplashScreenVersion"
     implementation project(':capacitor-android')
-    testImplementation "junit:junit:\$junitVersion"
-    androidTestImplementation "androidx.test.ext:junit:\$androidxJunitVersion"
-    androidTestImplementation "androidx.test.espresso:espresso-core:\$androidxEspressoCoreVersion"
+    testImplementation "junit:junit:$junitVersion"
+    androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"
+    androidTestImplementation "androidx.test.espresso:espresso-core:$androidxEspressoCoreVersion"
     implementation project(':capacitor-cordova-android-plugins')
 }
 apply from: 'capacitor.build.gradle'
