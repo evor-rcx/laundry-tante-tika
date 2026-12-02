@@ -323,7 +323,7 @@ export default function App() {
       const matchPhone = cleanPhone && cPhone && cleanPhone === cPhone;
       return matchName || matchPhone;
     });
-    return (found && typeof found.balance === 'number') ? Math.max(0, found.balance) : 0;
+    return (found && typeof found.balance === 'number') ? Math.max(0, Math.round(found.balance)) : 0;
   };
 
   const updateCustomerBalance = (customerName: string, customerPhone: string | undefined, newBalance: number) => {
@@ -464,7 +464,7 @@ export default function App() {
     return SERVICES_CATALOG.flatMap(group => group.items);
   }, []);
 
-  const total = useMemo(() => cart.reduce((sum, item) => sum + item.subtotal, 0), [cart]);
+  const total = useMemo(() => Math.round(cart.reduce((sum, item) => sum + Math.round(Number(item.subtotal) || 0), 0)), [cart]);
 
   const currentTime = new Date().toLocaleString('id-ID', { 
     day: 'numeric', 
@@ -617,7 +617,7 @@ export default function App() {
       price: serviceDef.price,
       unit: serviceDef.unit,
       qty: qty,
-      subtotal: serviceDef.price * qty
+      subtotal: Math.round(serviceDef.price * qty)
     };
 
     setCart(prev => [...prev, newItem]);
@@ -779,10 +779,11 @@ export default function App() {
       text += "--------------------------------\n";
 
       data.cart.forEach(i => {
+        const cleanItemSubtotal = Math.round(Number(i.subtotal) || (i.price * i.qty) || 0);
         text += padR(i.name, 32) + "\n";
         let qtyText = i.qty + " " + (i.unit || '').toUpperCase();
-        let priceText = "Rp " + i.price.toLocaleString('id-ID');
-        let subtotalText = "Rp " + i.subtotal.toLocaleString('id-ID');
+        let priceText = "Rp " + Math.round(Number(i.price) || 0).toLocaleString('id-ID');
+        let subtotalText = "Rp " + cleanItemSubtotal.toLocaleString('id-ID');
         
         let detailLine = qtyText + " x " + priceText;
         let spacesNeeded = 32 - detailLine.length - subtotalText.length - 3;
@@ -791,8 +792,9 @@ export default function App() {
         text += detailLine + " = " + " ".repeat(spacesNeeded) + subtotalText + "\n";
       });
 
+      const cleanReceiptTotal = Math.round(Number(data.total) || 0);
       text += "--------------------------------\n";
-      text += formatTwoCols("TOTAL TAGIHAN", "Rp " + data.total.toLocaleString('id-ID')) + "\n";
+      text += formatTwoCols("TOTAL TAGIHAN", "Rp " + cleanReceiptTotal.toLocaleString('id-ID')) + "\n";
 
       const pd = data.paymentDetails;
       if (pd) {
@@ -801,14 +803,16 @@ export default function App() {
           text += formatTwoCols("METODE BAYAR", metodeLabel) + "\n";
         }
 
-        if (pd.saldoTerpakai && pd.saldoTerpakai > 0) {
-          text += formatTwoCols("POTONG SALDO", "-Rp " + pd.saldoTerpakai.toLocaleString('id-ID')) + "\n";
-          const sisaTagihan = Math.max(0, data.total - pd.saldoTerpakai);
+        const cleanSaldoPakai = Math.round(Number(pd.saldoTerpakai) || 0);
+        if (cleanSaldoPakai > 0) {
+          text += formatTwoCols("POTONG SALDO", "-Rp " + cleanSaldoPakai.toLocaleString('id-ID')) + "\n";
+          const sisaTagihan = Math.max(0, cleanReceiptTotal - cleanSaldoPakai);
           text += formatTwoCols("SISA TAGIHAN", "Rp " + sisaTagihan.toLocaleString('id-ID')) + "\n";
         }
 
-        if (pd.uangDiterima && pd.uangDiterima > 0) {
-          text += formatTwoCols("UANG DITERIMA", "Rp " + pd.uangDiterima.toLocaleString('id-ID')) + "\n";
+        const cleanUangDiterima = Math.round(Number(pd.uangDiterima) || 0);
+        if (cleanUangDiterima > 0) {
+          text += formatTwoCols("UANG DITERIMA", "Rp " + cleanUangDiterima.toLocaleString('id-ID')) + "\n";
         }
 
         if (pd.kembalian && pd.kembalian > 0) {
@@ -1147,7 +1151,7 @@ export default function App() {
               nama_layanan: i.name,
               qty: `${i.qty} ${i.unit.toUpperCase()}`,
               harga_satuan: i.price,
-              subtotal: i.subtotal
+              subtotal: Math.round(Number(i.subtotal) || 0)
             }))
           : [
               {
@@ -1158,7 +1162,7 @@ export default function App() {
               }
             ]
       ),
-      total: dataPesanan?.total !== undefined ? dataPesanan.total : (total || 22250),
+      total: Math.round(Number(dataPesanan?.total !== undefined ? dataPesanan.total : (total || 22250)) || 0),
       status_bayar: dataPesanan?.status_bayar || dataPesanan?.status || customer.status || "BELUM LUNAS",
       pengiriman: delivery,
       caption: dataPesanan?.caption || caption,
@@ -1220,9 +1224,9 @@ export default function App() {
             nama_layanan: item.name,
             qty: `${item.qty} ${item.unit.toUpperCase()}`,
             harga_satuan: item.price,
-            subtotal: item.subtotal
+            subtotal: Math.round(Number(item.subtotal) || 0)
           })),
-          total: orderData?.total !== undefined ? orderData.total : total,
+          total: Math.round(Number(orderData?.total !== undefined ? orderData.total : total) || 0),
           status_bayar: orderData?.status_bayar || customer.status || 'BELUM LUNAS',
           pengiriman: delivery,
           caption: finalCaption,
@@ -1378,7 +1382,8 @@ export default function App() {
 
     let detailLayanan = "";
     cart.forEach(i => {
-      detailLayanan += `▪️ *${i.name.toUpperCase()}*\n   ${i.qty} ${i.unit.toUpperCase()} x Rp ${i.price.toLocaleString()} = Rp ${i.subtotal.toLocaleString()}\n`;
+      const cleanSub = Math.round(Number(i.subtotal) || 0);
+      detailLayanan += `▪️ *${i.name.toUpperCase()}*\n   ${i.qty} ${i.unit.toUpperCase()} x Rp ${i.price.toLocaleString()} = Rp ${cleanSub.toLocaleString()}\n`;
     });
 
     const caption = getWACaption(customer.delivery);
@@ -1416,7 +1421,7 @@ _"PAKAIAN BERSIH, HATI SENANG"_
         nama_layanan: i.name,
         qty: `${i.qty} ${i.unit.toUpperCase()}`,
         harga_satuan: i.price,
-        subtotal: i.subtotal
+        subtotal: Math.round(Number(i.subtotal) || 0)
       })),
       total: total,
       status_bayar: customer.status || 'BELUM LUNAS',
@@ -1455,13 +1460,14 @@ _"PAKAIAN BERSIH, HATI SENANG"_
   };
 
   const openPaymentModal = (record: any, idx: number) => {
+    const recordTotal = Math.round(Number(record.total) || 0);
     const existingBalance = getCustomerBalance(record.customer?.name, record.customer?.phone);
     const initialUseBalance = existingBalance > 0;
-    const initialRemaining = initialUseBalance ? Math.max(0, record.total - existingBalance) : record.total;
+    const initialRemaining = initialUseBalance ? Math.max(0, recordTotal - existingBalance) : recordTotal;
 
     setPaymentModal({
       visible: true,
-      record,
+      record: { ...record, total: recordTotal },
       recordIndex: idx,
       paymentMethod: record.metodeBayar || 'CASH',
       useBalance: initialUseBalance,
@@ -1474,6 +1480,7 @@ _"PAKAIAN BERSIH, HATI SENANG"_
     const record = paymentModal.record;
     if (!record) return;
     const idx = paymentModal.recordIndex;
+    const recordTotal = Math.round(Number(record.total) || 0);
     const customerName = record.customer?.name?.trim() ? record.customer.name.trim() : 'Pelanggan';
     const now = new Date();
     const sapaanWord = getGreetingTimeWord(now);
@@ -1487,19 +1494,19 @@ _"PAKAIAN BERSIH, HATI SENANG"_
       minute: '2-digit'
     }).replace('.', ':');
     const tanggalBayarFull = `${dateStr} pukul ${jamStr}`;
-    const totalFormatted = record.total.toLocaleString('id-ID');
+    const totalFormatted = recordTotal.toLocaleString('id-ID');
 
     // Perhitungan Saldo, Uang Diterima & Pengangsulan
     const existingCustBal = getCustomerBalance(record.customer?.name, record.customer?.phone);
     const saldoDigunakan = (paymentModal.useBalance && existingCustBal > 0)
-      ? Math.min(record.total, existingCustBal)
+      ? Math.min(recordTotal, existingCustBal)
       : 0;
-    const sisaTagihan = Math.max(0, record.total - saldoDigunakan);
-    const nominalBayar = sisaTagihan === 0 ? 0 : (parseFloat(paymentModal.inputAmount) || 0);
+    const sisaTagihan = Math.max(0, recordTotal - saldoDigunakan);
+    const nominalBayar = sisaTagihan === 0 ? 0 : Math.round(parseFloat(paymentModal.inputAmount) || 0);
     const selisihUang = nominalBayar - sisaTagihan;
     const kembalianTunai = (selisihUang > 0 && paymentModal.excessAction === 'CHANGE') ? selisihUang : 0;
-    const saldoBaruSimpanan = (existingCustBal - saldoDigunakan) + 
-      (selisihUang > 0 && paymentModal.excessAction === 'SAVE_BALANCE' ? selisihUang : 0);
+    const saldoBaruSimpanan = Math.max(0, Math.round((existingCustBal - saldoDigunakan) + 
+      (selisihUang > 0 && paymentModal.excessAction === 'SAVE_BALANCE' ? selisihUang : 0)));
 
     // Update Saldo Pelanggan
     updateCustomerBalance(customerName, record.customer?.phone, saldoBaruSimpanan);
@@ -1507,6 +1514,7 @@ _"PAKAIAN BERSIH, HATI SENANG"_
     // Update status transaksi di riwayat menjadi LUNAS dan catat tanggal bayar serta rincian bayar (JANGAN HAPUS DATA)
     const updatedRecord = {
       ...record,
+      total: recordTotal,
       customer: {
         ...record.customer,
         status: 'LUNAS' as const
@@ -1618,9 +1626,9 @@ Kami dari Laundry Tante Tika mau mengonfirmasi bahwa pembayaran cucian Kak sebes
               nama_layanan: item.name,
               qty: `${item.qty} ${(item.unit || '').toUpperCase()}`,
               harga_satuan: item.price,
-              subtotal: item.subtotal || (item.price * item.qty)
+              subtotal: Math.round(Number(item.subtotal) || (item.price * item.qty) || 0)
             })),
-            total: record.total,
+            total: recordTotal,
             status_bayar: 'LUNAS',
             pengiriman: deliveryType,
             caption: message,
@@ -1698,20 +1706,21 @@ Kami dari Laundry Tante Tika mau mengonfirmasi bahwa pembayaran cucian Kak sebes
   const handlePrintFromModal = async () => {
     if (!paymentModal.record) return;
     const rec = paymentModal.record;
+    const recTotal = Math.round(Number(rec.total) || 0);
     const existingCustBal = getCustomerBalance(rec.customer?.name, rec.customer?.phone);
     const canUseBal = existingCustBal > 0;
-    const sldPakai = (paymentModal.useBalance && canUseBal) ? Math.min(rec.total, existingCustBal) : 0;
-    const sisaTagihan = Math.max(0, rec.total - sldPakai);
-    const nomBayar = sisaTagihan === 0 ? 0 : (parseFloat(paymentModal.inputAmount) || 0);
+    const sldPakai = (paymentModal.useBalance && canUseBal) ? Math.min(recTotal, existingCustBal) : 0;
+    const sisaTagihan = Math.max(0, recTotal - sldPakai);
+    const nomBayar = sisaTagihan === 0 ? 0 : Math.round(parseFloat(paymentModal.inputAmount) || 0);
     const selisih = nomBayar - sisaTagihan;
     const kembalian = selisih > 0 ? selisih : 0;
-    const saldoAkhir = (existingCustBal - sldPakai) + (selisih > 0 && paymentModal.excessAction === 'SAVE_BALANCE' ? selisih : 0);
+    const saldoAkhir = Math.max(0, Math.round((existingCustBal - sldPakai) + (selisih > 0 && paymentModal.excessAction === 'SAVE_BALANCE' ? selisih : 0)));
 
     await printThermalReceipt({
       notaId: rec.id,
       customer: rec.customer,
       cart: rec.cart || rec.items || [],
-      total: rec.total,
+      total: recTotal,
       timeStr: rec.tanggalDatang || rec.time || currentTime,
       paymentDetails: {
         metodeBayar: paymentModal.paymentMethod,
@@ -1728,20 +1737,21 @@ Kami dari Laundry Tante Tika mau mengonfirmasi bahwa pembayaran cucian Kak sebes
   const handlePrintAndConfirmPayment = async () => {
     if (!paymentModal.record) return;
     const rec = paymentModal.record;
+    const recTotal = Math.round(Number(rec.total) || 0);
     const existingCustBal = getCustomerBalance(rec.customer?.name, rec.customer?.phone);
     const canUseBal = existingCustBal > 0;
-    const sldPakai = (paymentModal.useBalance && canUseBal) ? Math.min(rec.total, existingCustBal) : 0;
-    const sisaTagihan = Math.max(0, rec.total - sldPakai);
-    const nomBayar = sisaTagihan === 0 ? 0 : (parseFloat(paymentModal.inputAmount) || 0);
+    const sldPakai = (paymentModal.useBalance && canUseBal) ? Math.min(recTotal, existingCustBal) : 0;
+    const sisaTagihan = Math.max(0, recTotal - sldPakai);
+    const nomBayar = sisaTagihan === 0 ? 0 : Math.round(parseFloat(paymentModal.inputAmount) || 0);
     const selisih = nomBayar - sisaTagihan;
     const kembalian = selisih > 0 ? selisih : 0;
-    const saldoAkhir = (existingCustBal - sldPakai) + (selisih > 0 && paymentModal.excessAction === 'SAVE_BALANCE' ? selisih : 0);
+    const saldoAkhir = Math.max(0, Math.round((existingCustBal - sldPakai) + (selisih > 0 && paymentModal.excessAction === 'SAVE_BALANCE' ? selisih : 0)));
 
     const printed = await printThermalReceipt({
       notaId: rec.id,
       customer: rec.customer,
       cart: rec.cart || rec.items || [],
-      total: rec.total,
+      total: recTotal,
       timeStr: rec.tanggalDatang || rec.time || currentTime,
       paymentDetails: {
         metodeBayar: paymentModal.paymentMethod,
@@ -2124,7 +2134,7 @@ Kami dari Laundry Tante Tika mau mengonfirmasi bahwa pembayaran cucian Kak sebes
                               </p>
                             </div>
                             <span className="font-bold text-slate-900 font-mono shrink-0 text-[11px]">
-                              Rp {item.subtotal.toLocaleString('id-ID')}
+                              Rp {Math.round(Number(item.subtotal) || 0).toLocaleString('id-ID')}
                             </span>
                           </motion.div>
                         ))
@@ -2270,7 +2280,7 @@ Kami dari Laundry Tante Tika mau mengonfirmasi bahwa pembayaran cucian Kak sebes
 
                         <div className="text-right shrink-0">
                           <span className="text-[9px] font-bold text-slate-400 uppercase tracking-wider block">Total Tagihan</span>
-                          <span className="text-sm font-extrabold text-slate-900 font-mono">Rp {record.total.toLocaleString('id-ID')}</span>
+                          <span className="text-sm font-extrabold text-slate-900 font-mono">Rp {Math.round(Number(record.total) || 0).toLocaleString('id-ID')}</span>
                         </div>
                       </div>
 
@@ -2283,7 +2293,7 @@ Kami dari Laundry Tante Tika mau mengonfirmasi bahwa pembayaran cucian Kak sebes
                             {items.map((it: any, itIdx: number) => (
                               <div key={itIdx} className="flex justify-between items-center text-slate-600">
                                 <span className="truncate pr-2 font-sans font-medium">• {it.name} ({it.qty} {it.unit})</span>
-                                <span className="font-bold text-slate-800 shrink-0">Rp {(it.price * it.qty).toLocaleString('id-ID')}</span>
+                                <span className="font-bold text-slate-800 shrink-0">Rp {Math.round(Number(it.subtotal) || ((it.price || 0) * (it.qty || 0))).toLocaleString('id-ID')}</span>
                               </div>
                             ))}
                           </div>
@@ -2891,19 +2901,20 @@ Kami dari Laundry Tante Tika mau mengonfirmasi bahwa pembayaran cucian Kak sebes
         {/* Modal Kasir: Input Pembayaran (CASH / TF), Hitung Pengangsulan & Simpan Saldo Pelanggan */}
         {paymentModal.visible && paymentModal.record && (() => {
           const rec = paymentModal.record;
+          const recTotal = Math.round(Number(rec.total) || 0);
           const customerName = rec.customer?.name?.trim() ? rec.customer.name.trim() : 'Pelanggan';
           const existingCustBal = getCustomerBalance(rec.customer?.name, rec.customer?.phone);
           const canUseBalance = existingCustBal > 0;
           const saldoDigunakan = (paymentModal.useBalance && canUseBalance)
-            ? Math.min(rec.total, existingCustBal)
+            ? Math.min(recTotal, existingCustBal)
             : 0;
-          const sisaTagihan = Math.max(0, rec.total - saldoDigunakan);
-          const nominalBayar = sisaTagihan === 0 ? 0 : (parseFloat(paymentModal.inputAmount) || 0);
+          const sisaTagihan = Math.max(0, recTotal - saldoDigunakan);
+          const nominalBayar = sisaTagihan === 0 ? 0 : Math.round(parseFloat(paymentModal.inputAmount) || 0);
           const selisihUang = nominalBayar - sisaTagihan;
           const isCukup = sisaTagihan === 0 || selisihUang >= 0;
           const kembalianTunai = (isCukup && selisihUang > 0 && paymentModal.excessAction === 'CHANGE') ? selisihUang : 0;
-          const saldoBaruSimpanan = (existingCustBal - saldoDigunakan) + 
-            (isCukup && selisihUang > 0 && paymentModal.excessAction === 'SAVE_BALANCE' ? selisihUang : 0);
+          const saldoBaruSimpanan = Math.max(0, Math.round((existingCustBal - saldoDigunakan) + 
+            (isCukup && selisihUang > 0 && paymentModal.excessAction === 'SAVE_BALANCE' ? selisihUang : 0)));
 
           return (
             <motion.div
@@ -2950,7 +2961,7 @@ Kami dari Laundry Tante Tika mau mengonfirmasi bahwa pembayaran cucian Kak sebes
                       Tagihan · <span className="text-white font-semibold">{customerName}</span>
                     </span>
                     <span className="text-2xl font-extrabold font-mono tracking-tight mt-0.5 block">
-                      Rp {rec.total.toLocaleString('id-ID')}
+                      Rp {recTotal.toLocaleString('id-ID')}
                     </span>
                   </div>
                   <div className="text-right">
@@ -2982,7 +2993,7 @@ Kami dari Laundry Tante Tika mau mengonfirmasi bahwa pembayaran cucian Kak sebes
                           checked={paymentModal.useBalance}
                           onChange={e => {
                             const checked = e.target.checked;
-                            const newRem = checked ? Math.max(0, rec.total - existingCustBal) : rec.total;
+                            const newRem = checked ? Math.max(0, recTotal - existingCustBal) : recTotal;
                             setPaymentModal(prev => ({
                               ...prev,
                               useBalance: checked,
@@ -2999,7 +3010,7 @@ Kami dari Laundry Tante Tika mau mengonfirmasi bahwa pembayaran cucian Kak sebes
                       <div className="bg-white/90 rounded-lg p-2.5 text-[10px] text-emerald-950 space-y-1 font-mono border border-emerald-200/70">
                         <div className="flex justify-between">
                           <span>Tagihan Awal:</span>
-                          <span>Rp {rec.total.toLocaleString('id-ID')}</span>
+                          <span>Rp {recTotal.toLocaleString('id-ID')}</span>
                         </div>
                         <div className="flex justify-between text-emerald-700 font-semibold">
                           <span>- Terpotong Saldo:</span>
@@ -3103,7 +3114,7 @@ Kami dari Laundry Tante Tika mau mengonfirmasi bahwa pembayaran cucian Kak sebes
                 ) : (
                   <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-xl text-[11px] text-emerald-900 font-medium flex items-center gap-2">
                     <CheckCircle2 size={16} className="text-emerald-700 shrink-0" />
-                    <span>Tagihan Rp {rec.total.toLocaleString('id-ID')} lunas oleh Saldo Simpanan (Rp {saldoDigunakan.toLocaleString('id-ID')}).</span>
+                    <span>Tagihan Rp {recTotal.toLocaleString('id-ID')} lunas oleh Saldo Simpanan (Rp {saldoDigunakan.toLocaleString('id-ID')}).</span>
                   </div>
                 )}
 
